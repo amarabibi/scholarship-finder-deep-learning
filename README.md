@@ -62,3 +62,20 @@ baseline uses three-nearest-neighbor classification on annotated crops
 and holds out entire documents. It predicts region types from supplied
 boxes. Model artifacts and evaluation counts are saved as JSON in `models/`.
 These baselines measure category and region classification.
+
+## Find scholarships from a CV
+
+Run the Kaggle preprocessing step, then start the local interface with
+`python -m src.interface.app`. Open **http://127.0.0.1:8000** and upload a
+text-based PDF, DOCX, or UTF-8 TXT file. PDF extraction requires Poppler's
+`pdftotext` on your PATH. The matcher ranks the existing listings using
+weighted overlap with CV terms, favors recent deadlines, and displays
+the matched terms and source links. Provider and government links are
+identified by domain. Aggregator links are labeled as listing sources.
+The dataset is a snapshot, and a match does not establish eligibility.
+
+For optional OpenAI summaries, set `OPENAI_API_KEY` in your local environment
+before starting the app. You can override the default API model with
+`OPENAI_MODEL`. Enable the summary checkbox after uploading a CV. The API
+receives matching terms and the top listings' metadata, while the full CV
+stays local. Local matching also works offline.

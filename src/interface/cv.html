@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scholarship Finder</title>
+<style>
+:root{color-scheme:light;--navy:#18264e;--ink:#1b2843;--muted:#485570;--line:#cbd5e7;--accent:#225e56;--paper:#edf2f8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}
+header{background:var(--navy);color:white;padding:2.6rem max(1.2rem,calc((100vw - 66rem)/2))}
+h1,h2,h3,p{margin-top:0}h1{font-size:clamp(2.4rem,7vw,4.2rem);line-height:1.04;margin-bottom:.65rem;letter-spacing:-.045em}
+header p{margin:0;color:#dee7ff}
+main{max-width:68.4rem;margin:auto;padding:1.25rem 1.2rem 3rem}
+section,article{background:white;border:1px solid var(--line);border-radius:.9rem;padding:clamp(1rem,3vw,1.6rem)}
+section{margin-bottom:1.25rem}section h2{margin-bottom:.5rem}form{max-width:42rem}
+label{display:block;font-weight:650}input,button{font:inherit}
+input[type=file]{display:block;width:100%;margin:.5rem 0 1rem;background:#f5f8fd;border:1px dashed #8395b5;border-radius:.6rem;padding:.85rem}
+input::file-selector-button{font:inherit;border:1px solid var(--line);background:white;color:var(--ink);border-radius:.4rem;padding:.25rem .6rem;margin-right:.6rem}
+button{background:var(--accent);color:white;border:0;border-radius:.5rem;padding:.65rem 1rem;cursor:pointer}button:disabled{opacity:.55;cursor:wait}
+a{color:#235791}header a{color:#e1ecff;display:inline-block;margin-top:.7rem}
+:focus-visible{outline:3px solid #a85709;outline-offset:3px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 22rem),1fr));gap:1rem}
+article h3{line-height:1.25;margin-bottom:.5rem}
+article p{margin:0 0 .5rem;overflow-wrap:anywhere}
+.muted{color:var(--muted)}.past{color:#873918;font-weight:650}
+#status:not(:empty),#summary:not(:empty){margin-top:1rem}
+#summary:not(:empty){background:#e9f4f1;border-left:4px solid var(--accent);padding:.8rem 1rem}
+</style>
+</head>
+<body>
+<header>
+  <h1>Scholarship Finder</h1>
+  <p>Upload your CV to find listings related to your education and experience.</p>
+  <a href="/dashboard">Model evaluation dashboard</a>
+</header>
+<main>
+  <section aria-labelledby="upload">
+    <h2 id="upload">Find matches from your CV</h2>
+    <form id="cv-form">
+      <label for="cv">CV file</label>
+      <input type="file" id="cv" accept=".pdf,.docx,.txt" aria-describedby="file-help" required>
+      <p class="muted" id="file-help">Text-based PDF, DOCX, or UTF-8 TXT, up to 5 MB. Matching runs on this computer.</p>
+      <label><input type="checkbox" id="use-openai" disabled> Add an OpenAI summary</label>
+      <p class="muted" id="ai-help">Checking OpenAI configuration…</p>
+      <button id="submit" type="submit">Find scholarships</button>
+    </form>
+    <p id="status" role="status"></p>
+    <div id="summary" aria-live="polite"></div>
+  </section>
+  <div id="results-section" hidden>
+    <h2>Scholarship matches</h2>
+    <p class="muted">These listings come from a dataset snapshot. Check the provider’s current eligibility rules and deadline before applying.</p>
+    <div class="grid" id="results"></div>
+  </div>
+</main>
+<script>
+"use strict";
+const byId = (id) => document.getElementById(id);
+function text(tag, value, className) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+fetch("/api/status").then((response) => response.json()).then(({openai}) => {
+  byId("use-openai").disabled = !openai;
+  byId("ai-help").textContent = openai
+    ? "Optional. Sends matching terms and listing details to OpenAI. Your CV file stays on this computer."
+    : "OpenAI is unconfigured. Local matching is available.";
+}).catch(() => {
+  byId("ai-help").textContent = "OpenAI status unavailable.";
+});
+function card(match) {
+  const article = document.createElement("article");
+  article.append(text("h3", match.title), text("p", [match.category, match.location].filter(Boolean).join(" · "), "muted"));
+  article.append(
+    text("p", `Award: ${match.award || "Unspecified"}`),
+    text("p", `Eligibility listed: ${match.eligibility || "Unspecified"}`),
+    text("p", `Deadline: ${match.deadline || "Unspecified"}${match.past_deadline ? " (past)" : ""}`,
+      match.past_deadline ? "past" : ""),
+    text("p", `Matched terms: ${match.matched_terms.join(", ")}`, "muted")
+  );
+  if (match.url) {
+    const anchor = text("a", match.link_kind);
+    anchor.href = match.url;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+    article.append(anchor);
+  } else {
+    article.append(text("p", "No provider link in the dataset.", "muted"));
+  }
+  return article;
+}
+byId("cv-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const file = byId("cv").files[0];
+  if (!file) return;
+  byId("results").replaceChildren();
+  byId("results-section").hidden = true;
+  byId("summary").textContent = "";
+  const format = file.name.toLowerCase().match(/\.[^.]+$/)?.[0] || "";
+  const parameters = new URLSearchParams({format, openai: byId("use-openai").checked ? "1" : "0"});
+  byId("submit").disabled = true;
+  byId("status").textContent = "Looking for matches…";
+  try {
+    const response = await fetch(`/api/match?${parameters}`, {
+      method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Could not process the CV.");
+    const count = result.matches.length;
+    byId("status").textContent = count ? `Found ${count} matching listings.` : "No listings matched the readable terms in this CV.";
+    byId("summary").textContent = result.explanation || result.notice || "";
+    byId("results").replaceChildren(...result.matches.map(card));
+    byId("results-section").hidden = count === 0;
+  } catch (error) {
+    byId("status").textContent = error.message || "Could not process the CV.";
+  } finally {
+    byId("submit").disabled = false;
+  }
+});
+</script>
+</body>
+</html>
