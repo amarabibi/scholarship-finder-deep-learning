@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scholarship Finder | Offline dashboard</title>
+<style>
+:root{color-scheme:light;--ink:#18223b;--muted:#475674;--paper:#eef2fa;--line:#cdd6e7;--blue:#264398;--teal:#08716b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}
+header{background:#17254c;color:white;padding:2.5rem max(1.2rem,calc((100vw - 72rem)/2))}
+h1,h2,h3,p{margin-top:0}h1{font-size:clamp(2rem,5vw,3.4rem);margin-bottom:.3rem;line-height:1.1}header p{margin:0;color:#d9e3ff}
+main{max-width:74.4rem;margin:auto;padding:1.5rem 1.2rem 3rem}
+section{background:white;border:1px solid var(--line);border-radius:1rem;padding:clamp(1rem,3vw,1.75rem);margin-bottom:1rem}
+.metrics,.columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.metric{background:var(--paper);border-radius:.7rem;padding:1rem}.metric strong{display:block;font-size:1.75rem}
+label{display:block;font-weight:650;margin-bottom:.35rem} input,textarea,select,button{font:inherit}
+input,textarea,select{width:100%;border:1px solid #8493af;border-radius:.45rem;padding:.6rem;color:var(--ink);background:white}
+textarea{resize:vertical}button{cursor:pointer;color:white;background:var(--blue);border:0;border-radius:.45rem;padding:.55rem .9rem}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #b3650c;outline-offset:2px}
+.actions{display:flex;gap:.65rem;align-items:center;flex-wrap:wrap;margin-top:.7rem}
+.muted{color:var(--muted)}.results article{border-top:1px solid var(--line);padding:.7rem 0}.results h3,.results p{margin:0}.results h3{font-size:1.02rem}
+.document{position:relative;margin:1rem auto 0;max-width:28rem;line-height:0}.document img{width:100%;height:auto}
+.box{position:absolute;border:2px solid #067c69;box-shadow:0 0 0 1px white;pointer-events:none}
+.box.mismatch{border-color:#ae4217}.region-list{padding-left:1.4rem}.region-list li{margin:.35rem 0}
+a{color:var(--blue)}
+@media(max-width:680px){.metrics,.columns{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>Scholarship Finder</h1><p>Browse listings and inspect model predictions offline.</p></header>
+<main>
+<section aria-labelledby="evaluation">
+<h2 id="evaluation">Held-out results</h2>
+<div class="metrics" id="metrics"></div>
+</section>
+<div class="columns">
+<section aria-labelledby="listings">
+<h2 id="listings">Scholarship listings</h2>
+<label for="search">Search titles, categories, or eligibility text</label>
+<input id="search" type="search" placeholder="e.g. Engineering or tuition waiver">
+<p class="muted" id="result-count" aria-live="polite"></p>
+<div id="results" class="results"></div>
+<div class="actions"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
+</section>
+<div>
+<section aria-labelledby="classifier">
+<h2 id="classifier">Predict a listing category</h2>
+<form id="classify">
+<label for="description">Listing title, award, or eligibility text</label>
+<textarea id="description" rows="3" required></textarea>
+<div class="actions"><button type="submit">Predict category</button></div>
+<p id="prediction" role="status"></p>
+</form>
+</section>
+<section aria-labelledby="regions">
+<h2 id="regions">Document region predictions</h2>
+<p class="muted">Choose a held-out document to compare predicted labels with the supplied annotations.</p>
+<label for="document-choice">Document</label>
+<select id="document-choice"></select>
+<div class="document" id="document"></div>
+<ol class="region-list" id="region-list"></ol>
+</section>
+</div>
+</div>
+</main>
+<noscript>This dashboard requires JavaScript.</noscript>
+<script id="dataset" type="application/json">__DASHBOARD_DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("dataset").textContent);
+const byId = (id) => document.getElementById(id);
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function metric(label, result, units) {
+  const card = element("div", "", "metric");
+  const percent = new Intl.NumberFormat(undefined, {style: "percent", maximumFractionDigits: 1});
+  card.append(element("span", label), element("strong", percent.format(result.correct / result.total)),
+    element("span", `${result.correct} of ${result.total} ${units} correct`, "muted"));
+  byId("metrics").append(card);
+}
+metric("Scholarship category accuracy", data.metrics.text, "listings");
+metric("Document region accuracy", data.metrics.images, "regions");
+
+let page = 0;
+const pageSize = 6;
+function showResults() {
+  const terms = byId("search").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matches = data.scholarships.filter((row) => {
+    const searchable = [row.title, row.category, row.eligibility, row.location, row.award].join(" ").toLowerCase();
+    return terms.every((term) => searchable.includes(term));
+  });
+  const start = page * pageSize;
+  const end = Math.min(start + pageSize, matches.length);
+  byId("result-count").textContent = matches.length
+    ? `Showing ${start + 1}–${end} of ${matches.length} listings` : "No listings match your search.";
+  byId("results").replaceChildren(...matches.slice(start, end).map((row) => {
+    const card = element("article");
+    card.append(element("h3", row.title));
+    card.append(element("p", [row.category, row.location, row.award].filter(Boolean).join(" · "), "muted"));
+    if (row.eligibility) card.append(element("p", `Eligibility text: ${row.eligibility}`));
+    if (row.deadline) card.append(element("p", `Listed deadline: ${row.deadline}`, "muted"));
+    return card;
+  }));
+  byId("previous").disabled = page === 0;
+  byId("next").disabled = end >= matches.length;
+}
+byId("search").addEventListener("input", () => { page = 0; showResults(); });
+byId("previous").addEventListener("click", () => { page--; showResults(); });
+byId("next").addEventListener("click", () => { page++; showResults(); });
+showResults();
+
+const vocabulary = new Set(data.text_model.vocabulary);
+byId("classify").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const words = (byId("description").value.toLowerCase().match(/[a-z0-9]+/g) || [])
+    .filter((word) => vocabulary.has(word));
+  if (!words.length) {
+    byId("prediction").textContent = "Try using terms found in the scholarship listings.";
+    return;
+  }
+  let bestLabel = "";
+  let bestScore = -Infinity;
+  for (const [label, model] of Object.entries(data.text_model.classes)) {
+    const score = words.reduce((sum, word) => sum +
+      (Object.hasOwn(model.words, word) ? model.words[word] : model.unknown), model.prior);
+    if (score > bestScore) {
+      bestLabel = label;
+      bestScore = score;
+    }
+  }
+  byId("prediction").textContent = `Predicted category: ${bestLabel}`;
+});
+
+const choices = byId("document-choice");
+for (const item of data.documents) choices.add(new Option(`Document ${item.id}`, item.id));
+function showDocument() {
+  const item = data.documents.find((value) => String(value.id) === choices.value);
+  const image = element("img");
+  image.src = item.src;
+  image.alt = `Held-out document ${item.id}`;
+  const boxes = item.regions.map((region) => {
+    const [x, y, width, height] = region.bbox;
+    const box = element("span", "", region.actual === region.predicted ? "box" : "box mismatch");
+    box.setAttribute("aria-hidden", "true");
+    box.style.left = `${100 * x / item.width}%`;
+    box.style.top = `${100 * y / item.height}%`;
+    box.style.width = `${100 * width / item.width}%`;
+    box.style.height = `${100 * height / item.height}%`;
+    return box;
+  });
+  byId("document").replaceChildren(image, ...boxes);
+  byId("region-list").replaceChildren(...item.regions.map((region) => element("li",
+    `Predicted: ${region.predicted} · Annotated: ${region.actual}`)));
+}
+choices.addEventListener("change", showDocument);
+showDocument();
+</script>
+</body>
+</html>

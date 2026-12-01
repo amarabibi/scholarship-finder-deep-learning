@@ -47,3 +47,18 @@ into `data/raw/kaggle/document_images/`. Run `python -m src.preprocessing.kaggle
 from the project root. It writes a cleaned scholarship CSV and resized
 document images with bounding-box annotations under `data/processed/kaggle/`.
 The document images are for text detection and are separate from the scholarship listings.
+
+## Train and view results offline
+
+After preprocessing, run `python -m src.training.train` from the project root.
+Open `data/processed/kaggle/dashboard.html` in a browser. The exported HTML
+contains the listing search, text classifier, evaluation scores, and
+annotated examples from the image test set. It runs without a server or
+an internet connection.
+
+The text baseline uses multinomial naive Bayes to classify listings by
+category and holds out groups of identical normalized titles. The image
+baseline uses three-nearest-neighbor classification on annotated crops
+and holds out entire documents. It predicts region types from supplied
+boxes. Model artifacts and evaluation counts are saved as JSON in `models/`.
+These baselines measure category and region classification.
