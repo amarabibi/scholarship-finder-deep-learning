@@ -1,0 +1,10 @@
+project:
+  name: scholarship-finder-deep-learning
+  random_seed: 42
+
+data:
+  sample_path: data/raw/sample_scholarships.csv
+
+model:
+  hidden_size: 64
+  dropout: 0.2
